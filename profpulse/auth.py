@@ -75,6 +75,11 @@ def _send_verification_email(email, link):
 
 @bp.route("/register", methods=("GET", "POST"))
 def register():
+    """Show the sign-up form, or validate it and create an unverified account.
+
+    Always redirects to the same page, whether or not the email already has an
+    account, so the form does not reveal which emails are registered.
+    """
     email = ""
     if request.method == "POST":
         email = request.form.get("email", "").strip().lower()
@@ -162,6 +167,7 @@ def resend():
 
 @bp.route("/login", methods=("GET", "POST"))
 def login():
+    """Show the login form, or check the password and start a new session."""
     email = ""
     if request.method == "POST":
         email = request.form.get("email", "").strip().lower()
@@ -190,5 +196,6 @@ def login():
 
 @bp.route("/logout", methods=("POST",))
 def logout():
+    """Clear the session. POST only, so a link on another site cannot log you out."""
     session.clear()
     return redirect(url_for("browse.home"))

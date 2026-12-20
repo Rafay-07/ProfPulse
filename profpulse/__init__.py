@@ -31,6 +31,7 @@ def _load_secret_key(app):
 
 
 def create_app(test_config=None):
+    """Build the Flask app. Pass test_config to override settings, as the tests do."""
     app = Flask(__name__, instance_relative_config=True)
     os.makedirs(app.instance_path, exist_ok=True)
 

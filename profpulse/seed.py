@@ -78,6 +78,7 @@ def _clamp(score):
 
 
 def seed():
+    """Fill an empty database with the made-up professors, courses and reviews."""
     db = get_db()
     rng = random.Random(2026)     # fixed starting point: the same data every run
 

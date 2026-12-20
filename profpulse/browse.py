@@ -13,6 +13,7 @@ bp = Blueprint("browse", __name__)
 
 @bp.route("/")
 def home():
+    """The home page: popular tags, recent reviews and the course list."""
     db = get_db()
     return render_template(
         "home.html",

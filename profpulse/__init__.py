@@ -76,6 +76,7 @@ def create_app(test_config=None):
     # Values and helpers every template can use.
     @app.context_processor
     def template_globals():
+        """Adds the CSRF helper and the school and rating settings to every template."""
         return {
             "csrf_token": security.csrf_token,
             "school_name": config.SCHOOL_NAME,
@@ -108,6 +109,7 @@ def create_app(test_config=None):
 
     # One plain error page for the common problems.
     def error_page(error):
+        """Renders error.html with the error's own status code."""
         return render_template("error.html", error=error), error.code
 
     for code in (400, 403, 404, 413, 429):

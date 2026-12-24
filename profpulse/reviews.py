@@ -53,6 +53,12 @@ def _read_review_form(form, course_ids):
 @bp.route("/professors/<int:professor_id>/review", methods=("GET", "POST"))
 @verified_required
 def write(professor_id):
+    """Shows the review form for a professor and saves a valid post.
+
+    Only verified students get here. A bad form is shown again with the
+    errors and what the student already typed; a good one is saved and the
+    student goes back to the professor page.
+    """
     db = get_db()
     person = db.execute("SELECT * FROM professors WHERE id = ?", (professor_id,)).fetchone()
     if person is None:

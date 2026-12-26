@@ -1,7 +1,10 @@
-"""Unit tests for the redirect check and the trend chart coordinates."""
+"""Unit tests for the redirect check, the rate-limit helpers and the trend chart coordinates."""
+
+import time
 
 from profpulse import stats
-from profpulse.security import safe_next
+from profpulse.db import get_db
+from profpulse.security import record_event, safe_next, too_many
 
 
 def test_safe_next_allows_only_local_paths(app):
@@ -45,3 +48,41 @@ def test_like_patterns_escape_wildcards():
     assert stats._escape_like("50%_off\\") == "50\\%\\_off\\\\"
     assert stats._anywhere("a%b") == "%a\\%b%"
     assert stats._word_start("cs") == ["cs%", "% cs%"]
+
+
+def test_rate_limit_counts_per_action_and_person(app):
+    with app.app_context():
+        limit = (2, 60)
+        assert not too_many("login", "1.2.3.4", limit)
+        record_event("login", "1.2.3.4")
+        assert not too_many("login", "1.2.3.4", limit)
+        record_event("login", "1.2.3.4")
+        assert too_many("login", "1.2.3.4", limit)
+        # A different person or a different action has its own count.
+        assert not too_many("login", "5.6.7.8", limit)
+        assert not too_many("register", "1.2.3.4", limit)
+
+
+def test_rate_limit_ignores_events_outside_the_window(app):
+    with app.app_context():
+        db = get_db()
+        db.execute(
+            "INSERT INTO rate_events (action, who, created_at) VALUES (?, ?, ?)",
+            ("login", "1.2.3.4", time.time() - 120),
+        )
+        db.commit()
+        assert not too_many("login", "1.2.3.4", (1, 60))
+        assert too_many("login", "1.2.3.4", (1, 600))
+
+
+def test_record_event_deletes_rows_older_than_two_days(app):
+    with app.app_context():
+        db = get_db()
+        db.execute(
+            "INSERT INTO rate_events (action, who, created_at) VALUES (?, ?, ?)",
+            ("login", "old", time.time() - 3 * 24 * 60 * 60),
+        )
+        db.commit()
+        record_event("login", "new")
+        who = [row[0] for row in db.execute("SELECT who FROM rate_events")]
+        assert who == ["new"]

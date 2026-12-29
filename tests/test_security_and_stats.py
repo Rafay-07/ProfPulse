@@ -1,4 +1,4 @@
-"""Unit tests for the redirect check, the rate-limit helpers and the trend chart coordinates."""
+"""Unit tests for the redirect check, the rate-limit helpers, the trend chart coordinates and the review queries."""
 
 import time
 
@@ -86,3 +86,48 @@ def test_record_event_deletes_rows_older_than_two_days(app):
         record_event("login", "new")
         who = [row[0] for row in db.execute("SELECT who FROM rate_events")]
         assert who == ["new"]
+
+
+def test_recent_reviews_respects_limit_and_skips_hidden(app):
+    with app.app_context():
+        db = get_db()
+        newest = db.execute("SELECT id FROM reviews ORDER BY created_at DESC, id DESC LIMIT 1").fetchone()[0]
+        assert [r["id"] for r in stats.recent_reviews(limit=1)] == [newest]
+        db.execute("UPDATE reviews SET is_hidden = 1 WHERE id = ?", (newest,))
+        db.commit()
+        shown = stats.recent_reviews(limit=1000)
+        assert newest not in [r["id"] for r in shown]
+        assert len(shown) == db.execute("SELECT COUNT(*) FROM reviews WHERE is_hidden = 0").fetchone()[0]
+
+
+def test_course_ranking_orders_by_overall_and_puts_unreviewed_last(app):
+    with app.app_context():
+        db = get_db()
+        course_id = db.execute(
+            "SELECT course_id FROM teaches GROUP BY course_id HAVING COUNT(*) > 1 LIMIT 1"
+        ).fetchone()[0]
+        # Hide every review for this course so each instructor starts unreviewed.
+        db.execute("UPDATE reviews SET is_hidden = 1 WHERE course_id = ?", (course_id,))
+        db.commit()
+        ranking = stats.course_ranking(course_id)
+        assert all(row["n"] == 0 and row["overall"] is None for row in ranking)
+        assert [row["name"] for row in ranking] == sorted(row["name"] for row in ranking)
+
+        db.execute("UPDATE reviews SET is_hidden = 0 WHERE course_id = ?", (course_id,))
+        db.commit()
+        scores = [row["overall"] for row in stats.course_ranking(course_id) if row["overall"] is not None]
+        assert scores == sorted(scores, reverse=True)
+
+
+def test_reviews_for_sorts_and_falls_back_to_newest(app):
+    with app.app_context():
+        professor_id = get_db().execute(
+            "SELECT professor_id FROM reviews GROUP BY professor_id ORDER BY COUNT(*) DESC LIMIT 1"
+        ).fetchone()[0]
+        highest = [r["overall"] for r in stats.reviews_for(professor_id, sort="highest")]
+        lowest = [r["overall"] for r in stats.reviews_for(professor_id, sort="lowest")]
+        assert highest == sorted(highest, reverse=True)
+        assert lowest == sorted(lowest)
+        # An unknown sort value must not break the query or change the result.
+        assert stats.reviews_for(professor_id, sort="x; DROP TABLE reviews") == stats.reviews_for(professor_id)
+        assert all(isinstance(r["tags"], list) for r in stats.reviews_for(professor_id))

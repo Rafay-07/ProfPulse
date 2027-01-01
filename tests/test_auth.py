@@ -1,6 +1,6 @@
 """Accounts: sign-up rules, email verification, login and its limits."""
 
-from conftest import PASSWORD, csrf, login, post, register, verify_link
+from conftest import PASSWORD, csrf, login, make_verified_user, post, register, verify_link
 
 from profpulse.db import get_db
 
@@ -98,3 +98,26 @@ def test_post_with_wrong_csrf_token_is_refused(client):
     csrf(client)    # gives the session a real token
     response = client.post("/login", data={"email": "a@uoguelph.ca", "password": PASSWORD, "csrf_token": "guess"})
     assert response.status_code == 400
+
+
+def test_resend_replaces_the_link_for_an_unverified_user(app, client):
+    register(client)
+    first = verify_link(client)
+    login(client)
+
+    response = post(client, "/resend", token_from="/")
+    assert response.status_code == 302 and response.headers["Location"].endswith("/verify-sent")
+
+    second = verify_link(client)
+    assert second != first
+
+    client.get(first)                  # the old link no longer works
+    assert not user_row(app)["is_verified"]
+    client.get(second)
+    assert user_row(app)["is_verified"]
+
+
+def test_resend_sends_a_verified_user_home(client):
+    make_verified_user(client)
+    response = post(client, "/resend", token_from="/")
+    assert response.status_code == 302 and response.headers["Location"].endswith("/")

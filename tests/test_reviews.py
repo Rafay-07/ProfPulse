@@ -117,3 +117,27 @@ def test_review_is_hidden_after_three_reports(app, client):
     assert count_reviews(app) == before - 1
     with app.app_context():
         assert get_db().execute("SELECT is_hidden FROM reviews WHERE id = ?", (review_id,)).fetchone()[0] == 1
+
+
+def count_reports(app, review_id):
+    with app.app_context():
+        return get_db().execute("SELECT COUNT(*) FROM reports WHERE review_id = ?", (review_id,)).fetchone()[0]
+
+
+def test_report_needs_a_known_reason(app, client):
+    with app.app_context():
+        review_id = stats.reviews_for(1)[0]["id"]
+    make_verified_user(client)
+
+    post(client, f"/reviews/{review_id}/report", {"reason": "not-a-reason"}, token_from="/")
+    post(client, f"/reviews/{review_id}/report", {}, token_from="/")
+    assert count_reports(app, review_id) == 0
+
+    post(client, f"/reviews/{review_id}/report", {"reason": "personal"}, token_from="/")
+    assert count_reports(app, review_id) == 1
+
+
+def test_reporting_an_unknown_review_is_404(client):
+    make_verified_user(client)
+    response = post(client, "/reviews/99999/report", {"reason": "personal"}, token_from="/")
+    assert response.status_code == 404
